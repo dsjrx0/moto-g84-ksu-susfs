@@ -87,28 +87,28 @@ jobs:
               code = """
           int path_umount(struct path *path, int flags)
           {
-          	struct mount *mnt = real_mount(path->mnt);
-          	int ret = 0;
+          \tstruct mount *mnt = real_mount(path->mnt);
+          \tint ret = 0;
 
-          	if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
-          		ret = -EINVAL;
-          	else if (!may_mount())
-          		ret = -EPERM;
-          	else if (path->dentry != path->mnt->mnt_root)
-          		ret = -EINVAL;
-          	else if (!check_mnt(mnt))
-          		ret = -EINVAL;
-          	else if (mnt->mnt.mnt_flags & MNT_LOCKED)
-          		ret = -EINVAL;
-          	else if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
-          		ret = -EPERM;
+          \tif (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+          \t\tret = -EINVAL;
+          \telse if (!may_mount())
+          \t\tret = -EPERM;
+          \telse if (path->dentry != path->mnt->mnt_root)
+          \t\tret = -EINVAL;
+          \telse if (!check_mnt(mnt))
+          \t\tret = -EINVAL;
+          \telse if (mnt->mnt.mnt_flags & MNT_LOCKED)
+          \t\tret = -EINVAL;
+          \telse if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
+          \t\tret = -EPERM;
 
-          	if (!ret)
-          		ret = do_umount(mnt, flags);
+          \tif (!ret)
+          \t\tret = do_umount(mnt, flags);
 
-          	dput(path->dentry);
-          	mntput_no_expire(mnt);
-          	return ret;
+          \tdput(path->dentry);
+          \tmntput_no_expire(mnt);
+          \treturn ret;
           }
           """
               target = "int ksys_umount("
@@ -122,30 +122,30 @@ jobs:
         working-directory: kernel
         run: |
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
-          cat << 'FRAG' > arch/arm64/configs/ksu_susfs.fragment
-CONFIG_LOCALVERSION="-moto-17290-g91c2dab5855a"
-# CONFIG_LOCALVERSION_AUTO is not set
-CONFIG_MODVERSIONS=y
-CONFIG_MODULE_FORCE_LOAD=y
-# CONFIG_MODULE_SIG is not set
-# CONFIG_MODULE_SIG_FORCE is not set
-# CONFIG_TRIM_UNUSED_KSYMS is not set
-CONFIG_OVERLAY_FS=y
-CONFIG_KSU=y
-CONFIG_KSU_SUSFS=y
-CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y
-CONFIG_KSU_SUSFS_SUS_PATH=y
-CONFIG_KSU_SUSFS_SUS_MOUNT=y
-CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y
-CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y
-CONFIG_KSU_SUSFS_SUS_KSTAT=y
-CONFIG_KSU_SUSFS_TRY_UMOUNT=y
-CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y
-CONFIG_KSU_SUSFS_SPOOF_UNAME=y
-CONFIG_KSU_SUSFS_ENABLE_LOG=y
-CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
-CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
-CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          cat << 'FRAG' | sed 's/^ *//' > arch/arm64/configs/ksu_susfs.fragment
+          CONFIG_LOCALVERSION="-moto-17290-g91c2dab5855a"
+          # CONFIG_LOCALVERSION_AUTO is not set
+          CONFIG_MODVERSIONS=y
+          CONFIG_MODULE_FORCE_LOAD=y
+          # CONFIG_MODULE_SIG is not set
+          # CONFIG_MODULE_SIG_FORCE is not set
+          # CONFIG_TRIM_UNUSED_KSYMS is not set
+          CONFIG_OVERLAY_FS=y
+          CONFIG_KSU=y
+          CONFIG_KSU_SUSFS=y
+          CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_PATH=y
+          CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          CONFIG_KSU_SUSFS_TRY_UMOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y
+          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
           FRAG
           mkdir -p out
           ARCH=arm64 scripts/kconfig/merge_config.sh -m -O out \
@@ -157,6 +157,7 @@ CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
           grep -q "CONFIG_KSU_SUSFS=y" out/.config
           make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang KCFLAGS="-Wno-unused-variable -Wno-align-mismatch" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image
           strings out/arch/arm64/boot/Image | grep "Linux version" | head -n 2
+          strings out/arch/arm64/boot/Image | grep -q "5.4.295-moto-17290-g91c2dab5855a"
 
       - name: Upload compiled kernel Image
         uses: actions/upload-artifact@v4
