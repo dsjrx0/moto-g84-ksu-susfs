@@ -17,9 +17,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 python-is-python3 zstd lz4 xz-utils cpio zip unzip patchutils gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
-      - name: Cache AOSP Clang
+      - name: Restore AOSP Clang cache
         id: cache-clang
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: clang
           key: aosp-clang-r450784e
@@ -30,6 +30,13 @@ jobs:
           mkdir -p clang
           curl --retry 5 --retry-delay 3 -fLSs "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master-kernel-build-2022/clang-r450784e.tar.gz" | tar -xz -C clang
           test -x clang/bin/clang
+
+      - name: Save AOSP Clang cache
+        if: steps.cache-clang.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: clang
+          key: aosp-clang-r450784e
 
       - name: Clone Motorola Android 15 kernel source
         run: |
@@ -53,10 +60,10 @@ jobs:
               print("Patched check_version in kernel/module.c")
           PYEOF
 
-      - name: Integrate KernelSU-Next Legacy and SUSFS
+      - name: Integrate KernelSU-Next and SUSFS 1.5.5
         working-directory: kernel
         run: |
-          git clone --depth=1 --branch legacy-susfs https://github.com/DXRN-MoonWake/KernelSU-Next-Legacy.git KernelSU-Next
+          git clone --depth=1 --branch next-susfs_v1.5.5-v1.5.7 https://github.com/DXRN-MoonWake/KernelSU-Next-Legacy.git KernelSU-Next
           ln -sf ../KernelSU-Next/kernel drivers/kernelsu
           grep -q "kernelsu" drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           python3 - << 'PYEOF'
@@ -71,21 +78,7 @@ jobs:
           cp -r ../susfs4ksu/kernel_patches/fs/* fs/
           cp -r ../susfs4ksu/kernel_patches/include/linux/* include/linux/
           patch -p1 --fuzz=3 --forward < ../susfs4ksu/kernel_patches/50_add_susfs_in_kernel-5.4.patch || true
-          sed -i "/susfs_set_current_proc_umounted/d" KernelSU-Next/kernel/sucompat.c
           find . -name "*.rej" -exec echo "=== REJ: {} ===" \; -exec cat {} \;
-          python3 - << 'PYEOF'
-          p = "include/linux/susfs_def.h"
-          s = open(p).read()
-          adds = []
-          if "susfs_set_current_proc_umounted" not in s:
-              adds.append("static inline void susfs_set_current_proc_umounted(void) {}")
-          if "susfs_is_current_proc_umounted" not in s:
-              adds.append("static inline bool susfs_is_current_proc_umounted(void) { return false; }")
-          if adds:
-              idx = s.rfind("#endif")
-              s = s[:idx] + "\n" + "\n".join(adds) + "\n" + s[idx:]
-              open(p, "w").write(s)
-          PYEOF
 
       - name: Configure and compile kernel
         working-directory: kernel
