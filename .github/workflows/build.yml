@@ -46,7 +46,7 @@ jobs:
         working-directory: kernel
         run: |
           sed -i 's/^SUBLEVEL = .*/SUBLEVEL = 295/' Makefile
-          printf '#!/bin/sh\necho ""\n' > scripts/setlocalversion
+          printf "#!/bin/sh\necho -moto-17290-g91c2dab5855a\n" > scripts/setlocalversion
           chmod +x scripts/setlocalversion
           python3 - << 'PYEOF'
           p = "kernel/module.c"
