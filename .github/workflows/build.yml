@@ -80,6 +80,43 @@ jobs:
           patch -p1 --fuzz=3 --forward < ../susfs4ksu/kernel_patches/50_add_susfs_in_kernel-5.4.patch || true
           sed -i "s/^[[:space:]]*bool susfs_is_sus_su_hooks_enabled.*/extern bool susfs_is_sus_su_hooks_enabled;/" KernelSU-Next/kernel/sucompat.c
           find . -name "*.rej" -exec echo "=== REJ: {} ===" \; -exec cat {} \;
+          python3 - << 'PYEOF'
+          p = "fs/namespace.c"
+          s = open(p).read()
+          if "int path_umount(" not in s:
+              code = """
+          int path_umount(struct path *path, int flags)
+          {
+          	struct mount *mnt = real_mount(path->mnt);
+          	int ret = 0;
+
+          	if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+          		ret = -EINVAL;
+          	else if (!may_mount())
+          		ret = -EPERM;
+          	else if (path->dentry != path->mnt->mnt_root)
+          		ret = -EINVAL;
+          	else if (!check_mnt(mnt))
+          		ret = -EINVAL;
+          	else if (mnt->mnt.mnt_flags & MNT_LOCKED)
+          		ret = -EINVAL;
+          	else if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
+          		ret = -EPERM;
+
+          	if (!ret)
+          		ret = do_umount(mnt, flags);
+
+          	dput(path->dentry);
+          	mntput_no_expire(mnt);
+          	return ret;
+          }
+          """
+              target = "int ksys_umount("
+              assert target in s, "ksys_umount not found"
+              s = s.replace(target, code + "\n" + target, 1)
+              open(p, "w").write(s)
+              print("Backported path_umount into fs/namespace.c")
+          PYEOF
 
       - name: Configure and compile kernel from Stock config
         working-directory: kernel
