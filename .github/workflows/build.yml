@@ -1,0 +1,107 @@
+name: Build Moto G84 KernelSU-Next SUSFS
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 python-is-python3 zstd lz4 xz-utils cpio zip unzip patchutils gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Download AOSP Clang
+        run: |
+          mkdir -p clang
+          curl -LSs "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master-kernel-build-2022/clang-r450784e.tar.gz" | tar -xz -C clang
+          test -x clang/bin/clang
+          clang/bin/clang --version
+
+      - name: Clone Motorola Android 15 kernel source
+        run: |
+          git clone --depth=1 --branch MMI-V1TCS35H.88-16-1 https://github.com/MotorolaMobilityLLC/kernel-msm.git kernel
+
+      - name: Match Stock vermagic and module CRC tolerance
+        working-directory: kernel
+        run: |
+          sed -i 's/^SUBLEVEL = .*/SUBLEVEL = 295/' Makefile
+          printf '#!/bin/sh\necho ""\n' > scripts/setlocalversion
+          chmod +x scripts/setlocalversion
+          python3 - << 'PYEOF'
+          p = "kernel/module.c"
+          s = open(p).read()
+          old = 'pr_warn("%s: disagrees about version of symbol %s\\n",'
+          if old in s:
+              idx = s.index(old)
+              end = s.index("return 0;", idx)
+              s = s[:end] + "return 1;" + s[end+len("return 0;"):]
+              open(p, "w").write(s)
+              print("Patched check_version in kernel/module.c")
+          else:
+              print("Pattern not found in kernel/module.c")
+          PYEOF
+
+      - name: Integrate KernelSU-Next and SUSFS
+        working-directory: kernel
+        run: |
+          curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/next-susfs/kernel/setup.sh" | bash -s next-susfs
+          git clone --depth=1 --branch kernel-5.4 https://gitlab.com/simonpunk/susfs4ksu.git ../susfs4ksu
+          cp -r ../susfs4ksu/kernel_patches/fs/* fs/
+          cp -r ../susfs4ksu/kernel_patches/include/linux/* include/linux/
+          patch -p1 --fuzz=3 --forward < ../susfs4ksu/kernel_patches/50_add_susfs_in_kernel-5.4.patch || true
+          find . -name "*.rej" -exec echo "=== REJ: {} ===" \; -exec cat {} \;
+
+      - name: Configure and compile kernel
+        working-directory: kernel
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          cat << 'FRAG' > arch/arm64/configs/ksu_susfs.fragment
+          CONFIG_LOCALVERSION="-moto-17290-g91c2dab5855a"
+          CONFIG_LOCALVERSION_AUTO=n
+          CONFIG_MODVERSIONS=y
+          CONFIG_MODULE_FORCE_LOAD=y
+          CONFIG_MODULE_SIG=n
+          CONFIG_MODULE_SIG_FORCE=n
+          CONFIG_KPROBES=y
+          CONFIG_HAVE_KPROBES=y
+          CONFIG_KPROBE_EVENTS=y
+          CONFIG_OVERLAY_FS=y
+          CONFIG_KSU=y
+          CONFIG_KSU_SUSFS=y
+          CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_PATH=y
+          CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          CONFIG_KSU_SUSFS_TRY_UMOUNT=y
+          CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y
+          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          FRAG
+          ARCH=arm64 scripts/kconfig/merge_config.sh -m -O out \
+            arch/arm64/configs/gki_defconfig \
+            arch/arm64/configs/vendor/holi_GKI.config \
+            arch/arm64/configs/vendor/holi_QGKI.config \
+            arch/arm64/configs/vendor/ext_config/moto-holi.config \
+            arch/arm64/configs/vendor/ext_config/moto-holi-bangkk.config \
+            arch/arm64/configs/ksu_susfs.fragment
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- olddefconfig
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image
+          strings out/arch/arm64/boot/Image | grep "Linux version" | head -n 2
+
+      - name: Upload compiled kernel Image
+        uses: actions/upload-artifact@v4
+        with:
+          name: moto-g84-bangkk-ksu-next-susfs-Image
+          path: kernel/out/arch/arm64/boot/Image
