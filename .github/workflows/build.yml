@@ -81,23 +81,19 @@ jobs:
           sed -i "s/^[[:space:]]*bool susfs_is_sus_su_hooks_enabled.*/extern bool susfs_is_sus_su_hooks_enabled;/" KernelSU-Next/kernel/sucompat.c
           find . -name "*.rej" -exec echo "=== REJ: {} ===" \; -exec cat {} \;
 
-      - name: Configure and compile kernel
+      - name: Configure and compile kernel from Stock config
         working-directory: kernel
         run: |
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           cat << 'FRAG' > arch/arm64/configs/ksu_susfs.fragment
           CONFIG_LOCALVERSION="-moto-17290-g91c2dab5855a"
-          CONFIG_LOCALVERSION_AUTO=n
+          # CONFIG_LOCALVERSION_AUTO is not set
           CONFIG_MODVERSIONS=y
           CONFIG_MODULE_FORCE_LOAD=y
-          CONFIG_MODULE_SIG=n
-          CONFIG_MODULE_SIG_FORCE=n
-          CONFIG_KPROBES=y
-          CONFIG_HAVE_KPROBES=y
-          CONFIG_KPROBE_EVENTS=y
+          # CONFIG_MODULE_SIG is not set
+          # CONFIG_MODULE_SIG_FORCE is not set
+          # CONFIG_TRIM_UNUSED_KSYMS is not set
           CONFIG_OVERLAY_FS=y
-          CONFIG_QCOM_SCM=y
-          CONFIG_QTEE_SHM_BRIDGE=y
           CONFIG_KSU=y
           CONFIG_KSU_SUSFS=y
           CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y
@@ -116,11 +112,7 @@ jobs:
           FRAG
           mkdir -p out
           ARCH=arm64 scripts/kconfig/merge_config.sh -m -O out \
-            arch/arm64/configs/gki_defconfig \
-            arch/arm64/configs/vendor/holi_GKI.config \
-            arch/arm64/configs/vendor/holi_QGKI.config \
-            arch/arm64/configs/vendor/ext_config/moto-holi.config \
-            arch/arm64/configs/vendor/ext_config/moto-holi-bangkk.config \
+            ../stock_bangkk_defconfig \
             arch/arm64/configs/ksu_susfs.fragment
           make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- olddefconfig
           make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang KCFLAGS="-Wno-unused-variable -Wno-align-mismatch" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image
