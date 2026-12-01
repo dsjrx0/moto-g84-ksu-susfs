@@ -72,6 +72,19 @@ jobs:
           cp -r ../susfs4ksu/kernel_patches/include/linux/* include/linux/
           patch -p1 --fuzz=3 --forward < ../susfs4ksu/kernel_patches/50_add_susfs_in_kernel-5.4.patch || true
           find . -name "*.rej" -exec echo "=== REJ: {} ===" \; -exec cat {} \;
+          python3 - << 'PYEOF'
+          p = "include/linux/susfs.h"
+          s = open(p).read()
+          adds = []
+          if "susfs_set_current_proc_umounted" not in s:
+              adds.append("static inline void susfs_set_current_proc_umounted(void) {}")
+          if "susfs_is_current_proc_umounted" not in s:
+              adds.append("static inline bool susfs_is_current_proc_umounted(void) { return false; }")
+          if adds:
+              idx = s.rfind("#endif")
+              s = s[:idx] + "\n" + "\n".join(adds) + "\n" + s[idx:]
+              open(p, "w").write(s)
+          PYEOF
 
       - name: Configure and compile kernel
         working-directory: kernel
