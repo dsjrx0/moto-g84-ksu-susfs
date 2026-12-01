@@ -71,9 +71,10 @@ jobs:
           cp -r ../susfs4ksu/kernel_patches/fs/* fs/
           cp -r ../susfs4ksu/kernel_patches/include/linux/* include/linux/
           patch -p1 --fuzz=3 --forward < ../susfs4ksu/kernel_patches/50_add_susfs_in_kernel-5.4.patch || true
+          sed -i "/susfs_set_current_proc_umounted/d" KernelSU-Next/kernel/sucompat.c
           find . -name "*.rej" -exec echo "=== REJ: {} ===" \; -exec cat {} \;
           python3 - << 'PYEOF'
-          p = "include/linux/susfs.h"
+          p = "include/linux/susfs_def.h"
           s = open(p).read()
           adds = []
           if "susfs_set_current_proc_umounted" not in s:
