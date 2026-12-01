@@ -17,12 +17,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 python-is-python3 zstd lz4 xz-utils cpio zip unzip patchutils gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
+      - name: Cache AOSP Clang
+        id: cache-clang
+        uses: actions/cache@v4
+        with:
+          path: clang
+          key: aosp-clang-r450784e
+
       - name: Download AOSP Clang
+        if: steps.cache-clang.outputs.cache-hit != 'true'
         run: |
           mkdir -p clang
-          curl -LSs "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master-kernel-build-2022/clang-r450784e.tar.gz" | tar -xz -C clang
+          curl --retry 5 --retry-delay 3 -fLSs "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master-kernel-build-2022/clang-r450784e.tar.gz" | tar -xz -C clang
           test -x clang/bin/clang
-          clang/bin/clang --version
 
       - name: Clone Motorola Android 15 kernel source
         run: |
@@ -44,14 +51,22 @@ jobs:
               s = s[:end] + "return 1;" + s[end+len("return 0;"):]
               open(p, "w").write(s)
               print("Patched check_version in kernel/module.c")
-          else:
-              print("Pattern not found in kernel/module.c")
           PYEOF
 
-      - name: Integrate KernelSU-Next and SUSFS
+      - name: Integrate KernelSU-Next Legacy and SUSFS
         working-directory: kernel
         run: |
-          curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/next-susfs/kernel/setup.sh" | bash -s next-susfs
+          git clone --depth=1 --branch legacy-susfs https://github.com/DXRN-MoonWake/KernelSU-Next-Legacy.git KernelSU-Next
+          ln -sf ../KernelSU-Next/kernel drivers/kernelsu
+          grep -q "kernelsu" drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          python3 - << 'PYEOF'
+          p = "drivers/Kconfig"
+          s = open(p).read()
+          if "kernelsu/Kconfig" not in s:
+              idx = s.rfind("endmenu")
+              s = s[:idx] + 'source "drivers/kernelsu/Kconfig"\n' + s[idx:]
+              open(p, "w").write(s)
+          PYEOF
           git clone --depth=1 --branch kernel-5.4 https://gitlab.com/simonpunk/susfs4ksu.git ../susfs4ksu
           cp -r ../susfs4ksu/kernel_patches/fs/* fs/
           cp -r ../susfs4ksu/kernel_patches/include/linux/* include/linux/
@@ -98,7 +113,7 @@ jobs:
             arch/arm64/configs/vendor/ext_config/moto-holi-bangkk.config \
             arch/arm64/configs/ksu_susfs.fragment
           make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- olddefconfig
-          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CC=clang KCFLAGS="-Wno-unused-variable -Wno-align-mismatch" CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC=clang KCFLAGS="-Wno-unused-variable -Wno-align-mismatch" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- Image
           strings out/arch/arm64/boot/Image | grep "Linux version" | head -n 2
 
       - name: Upload compiled kernel Image
