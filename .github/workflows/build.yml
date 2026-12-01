@@ -78,6 +78,7 @@ jobs:
           cp -r ../susfs4ksu/kernel_patches/fs/* fs/
           cp -r ../susfs4ksu/kernel_patches/include/linux/* include/linux/
           patch -p1 --fuzz=3 --forward < ../susfs4ksu/kernel_patches/50_add_susfs_in_kernel-5.4.patch || true
+          sed -i "s/^[[:space:]]*bool susfs_is_sus_su_hooks_enabled.*/extern bool susfs_is_sus_su_hooks_enabled;/" KernelSU-Next/kernel/sucompat.c
           find . -name "*.rej" -exec echo "=== REJ: {} ===" \; -exec cat {} \;
 
       - name: Configure and compile kernel
